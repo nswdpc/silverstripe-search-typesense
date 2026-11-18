@@ -19,10 +19,6 @@ class Result extends ModelData
 
     private static string $template = "";
 
-
-
-
-
     /**
      * Create a result using a hit from the search results returned from Typesense
      */
@@ -49,9 +45,20 @@ class Result extends ModelData
     }
 
     /**
+     * Public method to get the search result item from this result
+     * This is used in loops within a template to allow a result the flexibility render itself
+     * rather than have a predetermined rendering
+     * e.g. <% if $SearchResultItem %>{$Me}<% else %> ... <% end_if %>
+     */
+    public function SearchResultItem(): ?TypesenseSearchResult
+    {
+        return $this->getTypesenseSearchResult();
+    }
+
+    /**
      * Return a TypesenseSearchResult instance containing the search result data
      */
-    public function TypesenseSearchResult(): ?TypesenseSearchResult
+    protected function getTypesenseSearchResult(): ?TypesenseSearchResult
     {
         if (isset($this->result['TypesenseSearchResultData'])) {
             return TypesenseSearchResult::create($this->result['TypesenseSearchResultData']);
