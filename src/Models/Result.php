@@ -102,6 +102,7 @@ class Result extends ModelData
         if(!is_null($templateName)) {
             $templates[] = $templateName;
         }
+
         // configured
         $template = self::config()->get('template');
         if ($template !== "") {
@@ -109,8 +110,7 @@ class Result extends ModelData
         }
 
         $templates[] = static::class;
-        $templates = array_merge($templates, parent::getViewerTemplates($suffix));
-        return $templates;
+        return array_merge($templates, parent::getViewerTemplates($suffix));
     }
 
 }
