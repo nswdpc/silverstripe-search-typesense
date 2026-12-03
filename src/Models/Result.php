@@ -99,7 +99,7 @@ class Result extends ModelData
         $templates = [];
         // from collection class
         $templateName = $this->getTemplateName();
-        if(!is_null($templateName)) {
+        if (!is_null($templateName)) {
             $templates[] = $templateName;
         }
 
