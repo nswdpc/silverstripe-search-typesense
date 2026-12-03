@@ -45,12 +45,18 @@ class Result extends ModelData
     }
 
     /**
-     * Public method to get the search result item from this result
-     * This is used in loops within a template to allow a result the flexibility render itself
-     * rather than have a predetermined rendering
-     * e.g. <% if $SearchResultItem %>{$Me}<% else %> ... <% end_if %>
+     * Public method to tell the results listing handler to render the result using this instance
+     * This instance must have TypesenseSearchResultData to allow this rendering
      */
-    public function SearchResultItem(): ?TypesenseSearchResult
+    public function CanRenderResult(): bool
+    {
+        return isset($this->result['TypesenseSearchResultData']);
+    }
+
+    /**
+     * Template method
+     */
+    public function TypesenseSearchResult(): ?TypesenseSearchResult
     {
         return $this->getTypesenseSearchResult();
     }
@@ -58,7 +64,7 @@ class Result extends ModelData
     /**
      * Return a TypesenseSearchResult instance containing the search result data
      */
-    protected function getTypesenseSearchResult(): ?TypesenseSearchResult
+    public function getTypesenseSearchResult(): ?TypesenseSearchResult
     {
         if (isset($this->result['TypesenseSearchResultData'])) {
             return TypesenseSearchResult::create($this->result['TypesenseSearchResultData']);
@@ -84,28 +90,27 @@ class Result extends ModelData
         return $template . "_TypesenseSearchResult";
     }
 
+
     /**
-     * Render a result using one of the custom templates
-     * This allows customisation of the result on a per-template basis
-     * The template ordering is:
-     *  1. Class based template returned from getTemplateName()
-     *  2. Configured template, if set
-     *  3. Template based on this class name
+     * Find appropriate templates to render this results
      */
-    #[\Override]
-    public function forTemplate(): string
+    public function getViewerTemplates(string $suffix = ''): array
     {
         $templates = [];
-        if (($classBasedTemplate = $this->getTemplateName()) !== null && ($classBasedTemplate = $this->getTemplateName()) !== '') {
-            $templates[] = $classBasedTemplate;
+        // from collection class
+        $templateName = $this->getTemplateName();
+        if(!is_null($templateName)) {
+            $templates[] = $templateName;
         }
-
+        // configured
         $template = self::config()->get('template');
         if ($template !== "") {
             $templates[] = $template;
         }
 
-        $templates[] = self::class;
-        return $this->renderWith(array_filter($templates));
+        $templates[] = static::class;
+        $templates = array_merge($templates, parent::getViewerTemplates($suffix));
+        return $templates;
     }
+
 }
