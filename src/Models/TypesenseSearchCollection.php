@@ -598,6 +598,8 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         Logger::log("Creating collection {$metadata['name']}", "INFO");
         $result = $client->collections->create($metadata);
         Logger::log("Created collection {$metadata['name']}", "INFO");
+        // flag the collection exists
+        $client->collections[$metadata['name']]->setExists(true);
         return isset($result['created_at']);
     }
 
