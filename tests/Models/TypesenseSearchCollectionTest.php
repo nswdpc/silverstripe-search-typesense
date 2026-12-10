@@ -384,7 +384,7 @@ class TypesenseSearchCollectionTest extends SapphireTest
         TestClientManager::$httpClient->queueJson(200, ['name' => 'batch-loop']);
         TestClientManager::$httpClient->queueRaw(200, json_encode(['success' => true, 'id' => (string) $record->ID]));
 
-        $total = $collection->import(1, ['ID' => 'ASC'], null);
+        $total = $collection->import(1, ['ID' => 'ASC']);
 
         $this->assertSame(1, $total);
         // one exists() check + one import call for the single populated batch

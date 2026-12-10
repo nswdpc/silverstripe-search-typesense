@@ -164,11 +164,9 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         if($collectionNames !== []) {
             $collections = array_filter(
                 $collections,
-                function($collectionData, $recordClass) use ($collectionNames) {
-                    return isset($collectionData['name'])
-                        && is_string($collectionData['name'])
-                        && in_array($collectionData['name'], $collectionNames);
-                },
+                fn(array $collectionData, $recordClass): bool => isset($collectionData['name'])
+                    && is_string($collectionData['name'])
+                    && in_array($collectionData['name'], $collectionNames),
                 ARRAY_FILTER_USE_BOTH
             );
         }
@@ -184,6 +182,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
                 if ($collectionName === '') {
                     throw new \RuntimeException("'name' value is empty");
                 }
+
                 $collection = static::findOrCreate($collectionName, $recordClass, $collectionData, true);
                 if ($collection->isInDB()) {
                     $count++;
@@ -192,6 +191,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
                 // NOOP
             }
         }
+
         return $count;
     }
 
