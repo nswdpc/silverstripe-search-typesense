@@ -54,7 +54,7 @@ class ImportTask extends BuildTask
 
         // find or create from configuration the local collection record
         // it may have been deleted since the last import task run
-        if(Collection::createConfiguredCollection($collectionName)) {
+        if (Collection::createConfiguredCollection($collectionName)) {
             $output->writeln(
                 _t(
                     self::class . ".COLLECTION_FOUND_CREATED_DURING_IMPORT",

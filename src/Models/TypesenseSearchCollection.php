@@ -161,17 +161,17 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         $collections = static::getConfiguredCollections();
 
         // Filter by the passed collection names, if any
-        if($collectionNames !== []) {
+        if ($collectionNames !== []) {
             $collections = array_filter(
                 $collections,
-                fn(array $collectionData, $recordClass): bool => isset($collectionData['name'])
+                fn (array $collectionData, $recordClass): bool => isset($collectionData['name'])
                     && is_string($collectionData['name'])
                     && in_array($collectionData['name'], $collectionNames),
                 ARRAY_FILTER_USE_BOTH
             );
         }
 
-        if($collections === []) {
+        if ($collections === []) {
             return 0;
         }
 
