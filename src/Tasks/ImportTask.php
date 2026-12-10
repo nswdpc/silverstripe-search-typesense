@@ -52,6 +52,21 @@ class ImportTask extends BuildTask
             return Command::FAILURE;
         }
 
+        // find or create from configuration the local collection record
+        // it may have been deleted since the last import task run
+        if(Collection::createConfiguredCollection($collectionName)) {
+            $output->writeln(
+                _t(
+                    self::class . ".COLLECTION_FOUND_CREATED_DURING_IMPORT",
+                    "The collection '{collection}' in project configuration was found or created",
+                    [
+                        'collection' => $collectionName
+                    ]
+                )
+            );
+        }
+
+        // Pick up the collection created from configuration or a manually created collection
         $collection = Collection::get()->filter(['Name' => $collectionName])->first();
         if (!$collection || !$collection->isInDB()) {
             $output->writeln(
@@ -76,7 +91,7 @@ class ImportTask extends BuildTask
                     ]
                 )
             );
-            $recordCount = $collection->import($limit, $sort, $verbose);
+            $recordCount = $collection->import($limit, $sort, $output);
             $output->writeln(
                 _t(
                     self::class . ".COLLECTION_IMPORTING",
