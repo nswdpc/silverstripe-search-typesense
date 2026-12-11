@@ -870,7 +870,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         $inst = Injector::inst()->get($recordClass);
 
         // Exclude records that have the 'ShowInSearch' field e.g. SiteTree, File
-        if ($inst->hasField('ShowInSearch')) {
+        if ($inst->hasDatabaseField('ShowInSearch')) {
             $records = $records->exclude(['ShowInSearch' => 0]);
         }
 
