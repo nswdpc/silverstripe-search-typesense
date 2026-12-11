@@ -8,6 +8,8 @@ use NSWDPC\Search\Typesense\Services\Logger;
 use NSWDPC\Search\Typesense\Services\IncludeInSearchIndex;
 use NSWDPC\Search\Typesense\Services\TypesenseDocument;
 use SilverStripe\Core\Injector\Injector;
+use SilverStripe\Core\Validation\ValidationResult;
+use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\Forms\CheckboxField;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\ORM\DataObject;
@@ -16,6 +18,7 @@ use SilverStripe\Security\Permission;
 use SilverStripe\Security\PermissionProvider;
 use SilverStripe\Security\Security;
 use SilverStripe\Versioned\Versioned;
+use SilverStripe\PolyExecution\PolyOutput;
 
 /**
  * Represents a collection, with field metadata being pulled from YML configuration
@@ -141,7 +144,38 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
     public function requireDefaultRecords()
     {
         parent::requireDefaultRecords();
+        try {
+            $result = self::createConfiguredCollections();
+            DB::alteration_message("Collections found/created: {$result}", "info");
+        } catch (\Exception $exception) {
+            DB::alteration_message("Collections found/created failed:" . $exception->getMessage(), "error");
+        }
+    }
+
+    /**
+     * Create all or a subset of the configured collections as local collection records
+     * Does not create the collections at Typesense
+     */
+    public static function createConfiguredCollections(array $collectionNames = []): int
+    {
         $collections = static::getConfiguredCollections();
+
+        // Filter by the passed collection names, if any
+        if ($collectionNames !== []) {
+            $collections = array_filter(
+                $collections,
+                fn (array $collectionData, $recordClass): bool => isset($collectionData['name'])
+                    && is_string($collectionData['name'])
+                    && in_array($collectionData['name'], $collectionNames),
+                ARRAY_FILTER_USE_BOTH
+            );
+        }
+
+        if ($collections === []) {
+            return 0;
+        }
+
+        $count = 0;
         foreach ($collections as $recordClass => $collectionData) {
             try {
                 $collectionName = trim((string) ($collectionData['name'] ?? null));
@@ -151,15 +185,26 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
 
                 $collection = static::findOrCreate($collectionName, $recordClass, $collectionData, true);
                 if ($collection->isInDB()) {
-                    DB::alteration_message("Local collection '{$collection->Name}' found/created", "info");
-                } else {
-                    DB::alteration_message("Local collection for '{$recordClass}' not found or created", "error");
+                    $count++;
                 }
-            } catch (\Exception $exception) {
-                DB::alteration_message("Local collection error on find/create {$exception->getMessage()}", "error");
+            } catch (\Exception) {
+                // NOOP
             }
         }
+
+        return $count;
     }
+
+    /**
+     * Create the local record of a single collection
+     * Does not create the collection at Typesense
+     */
+    public static function createConfiguredCollection(string $collectionName): bool
+    {
+        $result = static::createConfiguredCollections([$collectionName]);
+        return $result === 1;
+    }
+
 
     #[\Override]
     public function getCmsFields()
@@ -231,7 +276,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
      * Validate the record
      */
     #[\Override]
-    public function validate()
+    public function validate(): ValidationResult
     {
         $valid = parent::validate();
         if ($this->isInDB()) {
@@ -294,7 +339,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         return $collection && $collection->isInDB();
     }
 
-    public function getValidRecordClass(?\SilverStripe\ORM\ValidationResult &$valid = null): string
+    public function getValidRecordClass(?ValidationResult &$valid = null): string
     {
         $isValid = false;
         $recordClass = trim($this->RecordClass ?? '');
@@ -454,7 +499,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
 
     /**
      * Validate configured metadata
-     * @throws \OutOfRangeException|\SilverStripe\ORM\ValidationException
+     * @throws \OutOfRangeException|ValidationException
      * @return array the valid metadata
      */
     public function validateMetadata(): array
@@ -465,7 +510,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         $required = ['name','fields'];
         foreach ($required as $requiredField) {
             if (!isset($metadata[$requiredField])) {
-                throw \SilverStripe\ORM\ValidationException::create(
+                throw ValidationException::create(
                     _t(
                         static::class . ' .VALIDATE_METADATA_MISSING_REQUIRED_FIELD',
                         "The metadata entry '{requiredField}' is required",
@@ -509,7 +554,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
             if (is_callable($fields[$key]['validate'])) {
                 $result = $fields[$key]['validate']($value);
                 if ($result === false) {
-                    throw \SilverStripe\ORM\ValidationException::create(
+                    throw ValidationException::create(
                         _t(
                             static::class . ' .VALIDATE_METADATA_INVALID_FIELD_VALUE',
                             "The metadata entry '{key}' is not valid",
@@ -553,19 +598,21 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         Logger::log("Creating collection {$metadata['name']}", "INFO");
         $result = $client->collections->create($metadata);
         Logger::log("Created collection {$metadata['name']}", "INFO");
+        // flag the collection exists
+        $client->collections[$metadata['name']]->setExists(true);
         return isset($result['created_at']);
     }
 
     /**
      * Import this collection to the server
      */
-    public function import(int $limit = 100, array $sort = ['ID' => 'ASC'], bool $verbose = false): int
+    public function import(int $limit = 100, array $sort = ['ID' => 'ASC'], ?PolyOutput $output = null): int
     {
         $batchCount = 0;
         $total = 0;
         $start = 0;
-        if ($verbose) {
-            DB::alteration_message("Start import limit={$limit}", "changed");
+        if (!is_null($output)) {
+            $output->writeln("Start import limit={$limit}");
         }
 
         $this->resetImportData();
@@ -574,13 +621,13 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
             $batchCount = $this->batchedImport($sort, $limit, $start);
             $total += $batchCount;
             $start += $limit;
-            if ($verbose) {
-                DB::alteration_message("Batch count={$batchCount} of total={$total}", "changed");
+            if (!is_null($output)) {
+                $output->writeln("Batch count={$batchCount} of total={$total}");
             }
         } while ($batchCount > 0);
 
-        if ($verbose) {
-            DB::alteration_message("Import done total={$total}", "changed");
+        if (!is_null($output)) {
+            $output->writeln("Import done total={$total}");
         }
 
         return $total;
@@ -804,7 +851,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
     {
         $recordClass = $this->getValidRecordClass();
         if ($recordClass === '') {
-            throw \SilverStripe\ORM\ValidationException::create(
+            throw ValidationException::create(
                 _t(
                     static::class . ' .GETRECORDS_INVALID_LINKED_CLASS',
                     'The linked class is invalid'
@@ -823,7 +870,7 @@ class TypesenseSearchCollection extends DataObject implements PermissionProvider
         $inst = Injector::inst()->get($recordClass);
 
         // Exclude records that have the 'ShowInSearch' field e.g. SiteTree, File
-        if ($inst->hasField('ShowInSearch')) {
+        if ($inst->hasDatabaseField('ShowInSearch')) {
             $records = $records->exclude(['ShowInSearch' => 0]);
         }
 

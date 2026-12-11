@@ -4,24 +4,20 @@ namespace NSWDPC\Search\Typesense\Models;
 
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
-use SilverStripe\View\ViewableData;
+use SilverStripe\Model\ModelData;
 
 /**
  * Represents a single result.
  * This class can be overridden in your project to provide custom result handling (e.g get values based on property requested)
  * You can specify a template to render the result, or by default it will render into this class' path
  */
-class Result extends ViewableData
+class Result extends ModelData
 {
     use Configurable;
 
     use Injectable;
 
     private static string $template = "";
-
-
-
-
 
     /**
      * Create a result using a hit from the search results returned from Typesense
@@ -31,27 +27,44 @@ class Result extends ViewableData
     }
 
     #[\Override]
-    public function __set($name, $value)
+    public function __set(string $property, mixed $value): void
     {
-        $this->result[$name] = $value;
+        $this->result[$property] = $value;
     }
 
     #[\Override]
-    public function __get($name)
+    public function __get(string $property): mixed
     {
-        return $this->result[$name] ?? null;
+        return $this->result[$property] ?? null;
     }
 
     #[\Override]
-    public function __isset($name)
+    public function __isset(string $property): bool
     {
-        return array_key_exists($name, $this->result);
+        return array_key_exists($property, $this->result);
+    }
+
+    /**
+     * Public method to tell the results listing handler to render the result using this instance
+     * This instance must have TypesenseSearchResultData to allow this rendering
+     */
+    public function CanRenderResult(): bool
+    {
+        return isset($this->result['TypesenseSearchResultData']);
+    }
+
+    /**
+     * Template method
+     */
+    public function TypesenseSearchResult(): ?TypesenseSearchResult
+    {
+        return $this->getTypesenseSearchResult();
     }
 
     /**
      * Return a TypesenseSearchResult instance containing the search result data
      */
-    public function TypesenseSearchResult(): ?TypesenseSearchResult
+    public function getTypesenseSearchResult(): ?TypesenseSearchResult
     {
         if (isset($this->result['TypesenseSearchResultData'])) {
             return TypesenseSearchResult::create($this->result['TypesenseSearchResultData']);
@@ -77,27 +90,27 @@ class Result extends ViewableData
         return $template . "_TypesenseSearchResult";
     }
 
+
     /**
-     * Render a result using one of the custom templates
-     * This allows customisation of the result on a per-template basis
-     * The template ordering is:
-     *  1. Class based template returned from getTemplateName()
-     *  2. Configured template, if set
-     *  3. Template based on this class name
+     * Find appropriate templates to render this results
      */
-    public function forTemplate()
+    public function getViewerTemplates(string $suffix = ''): array
     {
         $templates = [];
-        if (($classBasedTemplate = $this->getTemplateName()) !== null && ($classBasedTemplate = $this->getTemplateName()) !== '') {
-            $templates[] = $classBasedTemplate;
+        // from collection class
+        $templateName = $this->getTemplateName();
+        if (!is_null($templateName)) {
+            $templates[] = $templateName;
         }
 
+        // configured
         $template = self::config()->get('template');
         if ($template !== "") {
             $templates[] = $template;
         }
 
-        $templates[] = self::class;
-        return $this->renderWith(array_filter($templates));
+        $templates[] = static::class;
+        return array_merge($templates, parent::getViewerTemplates($suffix));
     }
+
 }
