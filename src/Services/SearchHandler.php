@@ -187,27 +187,90 @@ class SearchHandler
             }
         }
 
+        // Work out pagination parameters
+        $paginationParameters = $this->createPaginationParameters($pageStart, $perPage);
+        // construct search parameters using the searchScope, allow derived parameters to override
+        $searchParameters = array_merge($searchScope, $searchParameters, $paginationParameters);
+        $this->logQuery($searchParameters, $collectionName);
+        // fire the search off
+        $results = $client->collections[$collectionName]->documents->search($searchParameters);
+        // return results object
+        return $this->createSearchResults($results, $paginationParameters['page'], $paginationParameters['per_page']);
+    }
+
+    /**
+     * Carry out a union search - search in multiple collections using multiple filters
+     * @param array $searches an array of searches to use in the 'searches' key of a multisearch
+     * @param int $pageStart the start offset for the results, e.g 0, 10, 20 for 10 results per page
+     * @param int $perPage the number of items per page, cannot be more than 250. If <= 0 the default of 10 is used
+     * @param array $commonSearchParams search parameters applied to all searches
+     * @param array $searchScope a custom search scope to apply
+     * @param string $searchOnlyApiKey
+     *
+     * @return mixed
+     */
+    public function doUnionSearch(array $searches, int $pageStart = 0, int $perPage = 10, array $commonSearchParams = [], array $searchScope = [], string $searchOnlyApiKey = ''): ?SearchResults
+    {
+
+        // check if there is a search
+        if ($searches === []) {
+            return null;
+        }
+
+        $searchRequests = [
+            'union' => true,
+            'searches' => $searches
+        ];
+
+        // Work out pagination parameters
+        $paginationParameters = $this->createPaginationParameters($pageStart, $perPage);
+
+        // build common search params from the search scope
+        $commonSearchParams = array_merge($searchScope, $commonSearchParams, $paginationParameters);
+
+        $client = static::getSearchClient($searchOnlyApiKey, $searchScope);
+        if (is_null($client)) {
+            return [];
+        }
+
+        $this->logQuery($searchRequests);
+        $results = $client->multiSearch->perform($searchRequests, $commonSearchParams);
+        return $this->createSearchResults($results, $paginationParameters['page'], $paginationParameters['per_page']);
+
+    }
+
+    /**
+     * Given a a page start and a per page count, return the typesense pagination values
+     * The page number is calcualted based on the pageStart and perPage value
+     * @param int $pageStart the start record for the page e.g 0, 10, 20
+     * @param int $perPage the number of records per page e.g 10
+     */
+    protected function createPaginationParameters(int $pageStart, int $perPage): array
+    {
         // pagination parameters
         // items per page
         $perPage = $this->setPerPage($perPage);
         // current page number (if perPage = 10, e.g 0 = 1, 1 = 2)
         $pageNumber = (int)(floor($pageStart / $perPage)) + 1;
-        $paginationParameters = [
+        return [
             'page' => $pageNumber,
             'per_page' => $perPage
         ];
+    }
 
-        // construct search parameters using the searchScope, allow derived parameters to override
-        $searchParameters = array_merge($searchScope, $searchParameters, $paginationParameters);
-
-        $this->logQuery($searchParameters, $collectionName);
-        $search = $client->collections[$collectionName]->documents->search($searchParameters);
-
+    /**
+     * Given the results of a Typesense search, return SearchResults (a PaginatedList)
+     * @param array $results an array of results from Typesense
+     * @param int $pageNumber the current page number of the results
+     * @param int $perPage the number of results in the page
+     */
+    protected function createSearchResults(array $results, int $pageNumber, int $perPage): ?SearchResults
+    {
         // handle results
-        if (isset($search['hits']) && is_array($search['hits'])) {
+        if (isset($results['hits']) && is_array($results['hits'])) {
 
             $list = ArrayList::create();
-            foreach ($search['hits'] as $hit) {
+            foreach ($results['hits'] as $hit) {
 
                 if (!isset($hit['document']) || !is_array($hit['document'])) {
                     // skip if no result returned
@@ -225,58 +288,20 @@ class SearchHandler
                 );
             }
 
-            $results = SearchResults::create($list);
-            $results->setResultData($search, ['hits']);
-            $results->setPaginationGetVar($this->startVarName);
+            $searchResults = SearchResults::create($list);
+            $searchResults->setResultData($results, ['hits']);
+            $searchResults->setPaginationGetVar($this->startVarName);
             // page length should be set before the current page number
             // as pageStart depends on pageLength
-            $results->setPageLength($perPage);
-            $results->setCurrentPage($pageNumber);// will set pageStart
+            $searchResults->setPageLength($perPage);
+            $searchResults->setCurrentPage($pageNumber);// will set pageStart
             // total items found in the search (not total index size)
-            $results->setTotalItems($search['found']);
+            $searchResults->setTotalItems($results['found']);
 
-            return $results;
+            return $searchResults;
         }
 
         return null;
-    }
-
-    /**
-     * Perform a multisearch in the single given collection
-     * @TODO this implementation needs work
-     */
-    public function doMultiSearch(string $collectionName, array $searchQuery, array $searchScope = [], string $searchOnlyApiKey = ''): array
-    {
-        // an array, do a multisearch on each column using the term from each field
-        $searches = [];
-        foreach ($searchQuery as $field => $value) {
-            if (is_string($value)) {
-                $searches[] = [
-                    'collection' => $collectionName,
-                    'query_by' => $field,
-                    'q' => $value
-                ];
-            }
-        }
-
-        $search = [];
-        if ($searches !== []) {
-            $searchRequests = [
-                'searches' => $searches
-            ];
-            // allow custom argument setting
-            $searchRequests = array_merge($searchRequests, $searchScope);
-            $commonSearchParams = [];
-            $client = static::getSearchClient($searchOnlyApiKey, $searchScope);
-            if (is_null($client)) {
-                return [];
-            }
-
-            $this->logQuery($searchRequests);
-            $search = $client->multiSearch->perform($searchRequests, $commonSearchParams);
-        }
-
-        return $search;
     }
 
     /**
@@ -288,10 +313,14 @@ class SearchHandler
             return false;
         }
 
-        Logger::log("Typesense Query=" . json_encode(["query" => $query, "collection" => $collectionName]), static::config()->get('log_level'));
+        Logger::log("Typesense Query=" . json_encode(["query" => $query]), static::config()->get('log_level'));
         return true;
     }
 
+    /**
+     * Given a per page value, returns an amount within the accepted range
+     * @param int $perPage a number of results per page
+     */
     public function setPerPage(int $perPage): int
     {
         if ($perPage > 250) {
