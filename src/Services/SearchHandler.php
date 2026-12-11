@@ -153,8 +153,6 @@ class SearchHandler
         } elseif (is_string($searchScope['query_by'])) {
             $queryBy = trim($searchScope['query_by']);
         }
-
-        $search = [];
         if (is_string($searchQuery)) {
             // basic string search on multiple fields
             $searchParameters = [
@@ -205,9 +203,7 @@ class SearchHandler
      * @param int $perPage the number of items per page, cannot be more than 250. If <= 0 the default of 10 is used
      * @param array $commonSearchParams search parameters applied to all searches
      * @param array $searchScope a custom search scope to apply
-     * @param string $searchOnlyApiKey
      *
-     * @return mixed
      */
     public function doUnionSearch(array $searches, int $pageStart = 0, int $perPage = 10, array $commonSearchParams = [], array $searchScope = [], string $searchOnlyApiKey = ''): ?SearchResults
     {
