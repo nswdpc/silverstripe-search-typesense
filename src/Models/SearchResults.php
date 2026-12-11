@@ -7,6 +7,8 @@ use SilverStripe\Model\List\PaginatedList;
 /**
  * A sub-class of paginated list, with option for storing
  * search result information returned by typesense
+ *
+ * Typesense returns pre-paginated results, so limitItems is set to false in this subclass
  */
 class SearchResults extends PaginatedList
 {
